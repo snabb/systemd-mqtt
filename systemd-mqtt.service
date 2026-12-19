@@ -1,0 +1,48 @@
+[Unit]
+Description=Control and report system state over MQTT
+# Stops before the network does, so that "offline" can still be sent.
+After=network.target dbus.socket
+Requires=dbus.socket
+# Uses the same topics and Home Assistant entities.
+Conflicts=systemctl-mqtt.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+# Set the broker and other options with "systemctl edit systemd-mqtt".
+ExecStart=/usr/local/bin/systemd-mqtt --mqtt-host localhost
+Restart=always
+RestartSec=5
+WatchdogSec=120
+
+# Runs as root, because only root can ask systemd for a shutdown directly. D-Bus
+# authorizes by user ID, so no capabilities are needed.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProcSubset=pid
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,104 @@
+{
+  "device": {
+    "identifiers": [
+      "host.example"
+    ],
+    "name": "host.example"
+  },
+  "origin": {
+    "name": "systemd-mqtt",
+    "sw_version": "dev",
+    "support_url": "https://github.com/snabb/systemd-mqtt"
+  },
+  "availability": {
+    "topic": "systemctl/host.example/status"
+  },
+  "components": {
+    "logind/lock-all-sessions": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-logind-lock-all-sessions",
+      "default_entity_id": "button.host.example_logind_lock_all_sessions",
+      "name": "lock all sessions",
+      "command_topic": "systemctl/host.example/lock-all-sessions"
+    },
+    "logind/poweroff": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-logind-poweroff",
+      "default_entity_id": "button.host.example_logind_poweroff",
+      "name": "poweroff",
+      "command_topic": "systemctl/host.example/poweroff"
+    },
+    "logind/preparing-for-shutdown": {
+      "platform": "binary_sensor",
+      "unique_id": "systemctl-mqtt-host.example-logind-preparing-for-shutdown",
+      "default_entity_id": "binary_sensor.host.example_logind_preparing_for_shutdown",
+      "name": "preparing for shutdown",
+      "state_topic": "systemctl/host.example/preparing-for-shutdown",
+      "payload_on": "true",
+      "payload_off": "false"
+    },
+    "logind/suspend": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-logind-suspend",
+      "default_entity_id": "button.host.example_logind_suspend",
+      "name": "suspend",
+      "command_topic": "systemctl/host.example/suspend"
+    },
+    "unit/system/backup.service/active-state": {
+      "platform": "sensor",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-backup.service-active-state",
+      "default_entity_id": "sensor.host.example_unit_system_backup.service_active_state",
+      "name": "backup.service active state",
+      "state_topic": "systemctl/host.example/unit/system/backup.service/active-state"
+    },
+    "unit/system/backup.service/restart": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-backup.service-restart",
+      "default_entity_id": "button.host.example_unit_system_backup.service_restart",
+      "name": "backup.service restart",
+      "command_topic": "systemctl/host.example/unit/system/backup.service/restart"
+    },
+    "unit/system/backup.service/start": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-backup.service-start",
+      "default_entity_id": "button.host.example_unit_system_backup.service_start",
+      "name": "backup.service start",
+      "command_topic": "systemctl/host.example/unit/system/backup.service/start"
+    },
+    "unit/system/backup.service/stop": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-backup.service-stop",
+      "default_entity_id": "button.host.example_unit_system_backup.service_stop",
+      "name": "backup.service stop",
+      "command_topic": "systemctl/host.example/unit/system/backup.service/stop"
+    },
+    "unit/system/rescue.target/isolate": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-rescue.target-isolate",
+      "default_entity_id": "button.host.example_unit_system_rescue.target_isolate",
+      "name": "rescue.target isolate",
+      "command_topic": "systemctl/host.example/unit/system/rescue.target/isolate"
+    },
+    "unit/system/rescue.target/restart": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-rescue.target-restart",
+      "default_entity_id": "button.host.example_unit_system_rescue.target_restart",
+      "name": "rescue.target restart",
+      "command_topic": "systemctl/host.example/unit/system/rescue.target/restart"
+    },
+    "unit/system/rescue.target/start": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-rescue.target-start",
+      "default_entity_id": "button.host.example_unit_system_rescue.target_start",
+      "name": "rescue.target start",
+      "command_topic": "systemctl/host.example/unit/system/rescue.target/start"
+    },
+    "unit/system/rescue.target/stop": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-unit-system-rescue.target-stop",
+      "default_entity_id": "button.host.example_unit_system_rescue.target_stop",
+      "name": "rescue.target stop",
+      "command_topic": "systemctl/host.example/unit/system/rescue.target/stop"
+    }
+  }
+}
