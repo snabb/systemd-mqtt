@@ -108,6 +108,7 @@ mosquitto_pub -h broker.example.com -t systemctl/myhost/status -r -n
 | `--homeassistant-discovery-object-id ID` | `systemctl-mqtt-<hostname>` |
 | `--homeassistant-status-topic TOPIC` | `homeassistant/status` |
 | `--poweroff-delay-seconds SECONDS` | `0` |
+| `--disable-action ACTION` | none; `poweroff`, `reboot`, `suspend` or `lock-all-sessions`; repeatable |
 | `--monitor-system-unit UNIT` | none; repeatable |
 | `--control-system-unit UNIT` | none; repeatable |
 | `--log-level LEVEL` | `info` |
@@ -138,6 +139,8 @@ mosquitto_sub -h broker.example.com -t 'systemctl/myhost/#' -v
 
 - **Anyone who can publish to these topics can switch the machine off.** Use TLS, logins
   and topic permissions on the broker.
+- To refuse a command and remove its Home Assistant button, use `--disable-action`. For
+  example, `--disable-action suspend` suits a server that nobody can wake up remotely.
 - Unit names need their suffix, as in `backup.service`.
 - mDNS broker names such as `homeassistant.local` need a running Avahi daemon. Other names are
   looked up in DNS and `/etc/hosts`.

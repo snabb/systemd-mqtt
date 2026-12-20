@@ -613,6 +613,18 @@ func TestIntegrationReboot(t *testing.T) {
 	})
 }
 
+func TestIntegrationDisabledAction(t *testing.T) {
+	t.Parallel()
+	_, o, s, _ := setUp(t, "--disable-action", "suspend")
+	o.publish("p/suspend", "", false)
+	o.publish("p/lock-all-sessions", "", false)
+	s.expectCall("Lock", 5*time.Second)
+	time.Sleep(500 * time.Millisecond)
+	if s.called("Suspend 0x10") {
+		t.Error("a disabled action was performed")
+	}
+}
+
 func TestIntegrationHungPoweroff(t *testing.T) {
 	t.Parallel()
 	_, o, s, _ := setUpWith(t, func(s *services) {

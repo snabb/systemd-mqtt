@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 )
 
 const (
@@ -36,6 +37,9 @@ func (c *config) unitTopic(unit, leaf string) string {
 func (c *config) commandTopics() map[string]command {
 	topics := map[string]command{}
 	for _, action := range powerActions {
+		if slices.Contains(c.disabledActions, action) {
+			continue
+		}
 		topics[c.topicPrefix+"/"+action] = command{action: action}
 	}
 	for _, unit := range c.controlUnits {

@@ -73,6 +73,7 @@ func TestConfigErrors(t *testing.T) {
 		"empty password file": append(host, "--mqtt-username", "u", "--mqtt-password-file", ""),
 		"empty object ID":     append(host, "--homeassistant-discovery-object-id", ""),
 		"bad object ID":       append(host, "--homeassistant-discovery-object-id", "a.b"),
+		"unknown action":      append(host, "--disable-action", "hibernate"),
 		"negative delay":      append(host, "--poweroff-delay-seconds", "-1"),
 		"infinite delay":      append(host, "--poweroff-delay-seconds", "inf"),
 		"NaN delay":           append(host, "--poweroff-delay-seconds", "nan"),

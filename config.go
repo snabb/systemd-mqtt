@@ -45,10 +45,11 @@ type config struct {
 	discoveryObjectID string
 	haStatusTopic     string
 
-	poweroffDelay time.Duration
-	monitorUnits  []string
-	controlUnits  []string
-	logLevel      slog.Level
+	poweroffDelay   time.Duration
+	disabledActions []string
+	monitorUnits    []string
+	controlUnits    []string
+	logLevel        slog.Level
 }
 
 // parseConfig returns errHelp after writing the usage text to usage if help was requested.
@@ -74,6 +75,12 @@ func parseConfig(args []string, hostname string, usage io.Writer) (*config, erro
 		objectIDInvalid.ReplaceAllString(entityPrefix+hostname, ""), "Home Assistant discovery object `ID`")
 	fs.StringVar(&c.haStatusTopic, "homeassistant-status-topic", "homeassistant/status", "`TOPIC` on which Home Assistant announces its start")
 	fs.Float64Var(&delay, "poweroff-delay-seconds", delay, "`SECONDS` between a poweroff command and its execution")
+	fs.Func("disable-action", "do not accept this `ACTION`: "+strings.Join(powerActions, ", ")+"; repeatable", func(s string) error {
+		if !slices.Contains(powerActions, s) {
+			return errors.New("must be one of " + strings.Join(powerActions, ", "))
+		}
+		return appendUnique(&c.disabledActions)(s)
+	})
 	fs.Func("monitor-system-unit", "report the state of this `UNIT`; repeatable", appendUnique(&c.monitorUnits))
 	fs.Func("control-system-unit", "accept commands for this `UNIT`; repeatable", appendUnique(&c.controlUnits))
 	fs.Func("log-level", "`LEVEL`: debug, info, warning, error or critical (default info)", func(s string) error {

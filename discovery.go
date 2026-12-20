@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -35,9 +36,9 @@ type discoveryAvailability struct {
 
 type discoveryComponent struct {
 	Platform        string `json:"platform"`
-	UniqueID        string `json:"unique_id"`
-	DefaultEntityID string `json:"default_entity_id"`
-	Name            string `json:"name"`
+	UniqueID        string `json:"unique_id,omitempty"`
+	DefaultEntityID string `json:"default_entity_id,omitempty"`
+	Name            string `json:"name,omitempty"`
 	DeviceClass     string `json:"device_class,omitempty"`
 	StateTopic      string `json:"state_topic,omitempty"`
 	CommandTopic    string `json:"command_topic,omitempty"`
@@ -61,6 +62,12 @@ func (c *config) discoveryPayload(isolatable map[string]bool) string {
 		},
 	}
 	for _, action := range powerActions {
+		if slices.Contains(c.disabledActions, action) {
+			// Without other keys, Home Assistant removes the entity. It would keep
+			// one that is merely left out.
+			components["logind/"+action] = discoveryComponent{Platform: "button"}
+			continue
+		}
 		component := discoveryComponent{
 			Platform:        "button",
 			UniqueID:        uniqueID + "-logind-" + action,

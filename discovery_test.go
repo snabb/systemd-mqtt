@@ -33,6 +33,25 @@ func TestDiscovery(t *testing.T) {
 	}
 }
 
+func TestDisabledActions(t *testing.T) {
+	c := mustConfig(t, "--mqtt-topic-prefix", "p", "--disable-action", "suspend", "--disable-action=reboot", "--disable-action", "suspend")
+	commands := c.commandTopics()
+	if len(commands) != 2 || commands["p/poweroff"].action == "" || commands["p/lock-all-sessions"].action == "" {
+		t.Errorf("commands: %v", commands)
+	}
+	var got struct{ Components map[string]map[string]string }
+	if err := json.Unmarshal([]byte(c.discoveryPayload(nil)), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range powerActions {
+		component := got.Components["logind/"+action]
+		disabled := action == actionSuspend || action == actionReboot
+		if component["platform"] != "button" || (len(component) == 1) != disabled {
+			t.Errorf("%s: %v", action, component)
+		}
+	}
+}
+
 func TestTopics(t *testing.T) {
 	c := mustConfig(t, "--mqtt-topic-prefix", "p", "--control-system-unit", "a.service")
 	for got, want := range map[string]string{
