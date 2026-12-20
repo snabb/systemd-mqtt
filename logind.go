@@ -10,11 +10,12 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-// Longest time to hold up a shutdown for the broker's acknowledgement.
+// Longest time to hold up a shutdown or sleep for the broker's acknowledgement.
 const reportTimeout = 2 * time.Second
 
-// shutdownReporter publishes logind's PrepareForShutdown state. It holds a
-// delay lock, so that the message gets out before the network goes down.
+// shutdownReporter publishes logind's PrepareForShutdown state and takes the link
+// offline for a sleep. It holds a delay lock, so that the messages get out before
+// the network goes down.
 type shutdownReporter struct {
 	bus  *systemBus
 	link *mqttLink
@@ -61,9 +62,17 @@ func (r *shutdownReporter) run(ctx context.Context) {
 					retry.Reset(0)
 				}
 			case logindManager + ".PrepareForSleep":
-				if !active {
-					slog.Info("resumed from sleep")
-					r.link.forceReconnect()
+				if active {
+					// Programs such as NetworkManager act on the same signal and
+					// turn off the network, so this has to be quick.
+					r.link.sleep(ctx)
+					r.release()
+					continue
+				}
+				slog.Info("resumed from sleep")
+				r.link.forceReconnect()
+				if r.lockFD < 0 {
+					retry.Reset(0)
 				}
 			}
 		}
@@ -81,7 +90,7 @@ func (r *shutdownReporter) setUp(ctx context.Context) error {
 		}
 	}
 	if r.lockFD < 0 {
-		fd, err := r.bus.inhibit(ctx, "shutdown", "systemd-mqtt", "Report the shutdown over MQTT", "delay")
+		fd, err := r.bus.inhibit(ctx, "shutdown:sleep", "systemd-mqtt", "Report shutdown and sleep over MQTT", "delay")
 		if err != nil {
 			return err
 		}

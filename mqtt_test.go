@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -123,6 +124,8 @@ func (b *fakeBroker) reply(p packets.ControlPacket) packets.ControlPacket {
 		ack := packets.NewControlPacket(packets.Puback).(*packets.PubackPacket)
 		ack.MessageID = p.MessageID
 		return ack
+	case *packets.DisconnectPacket:
+		b.set(func() { b.add("disconnect") })
 	case *packets.PingreqPacket:
 		return packets.NewControlPacket(packets.Pingresp)
 	}
@@ -241,6 +244,110 @@ func TestShutdownWhileConnecting(t *testing.T) {
 		// Discovery, state and status take a second each.
 		if got := b.entries("p/state"); !slices.Equal(got, []string{"1s publish p/state false", "3s publish p/state true"}) {
 			t.Errorf("log: %q", b.entries(""))
+		}
+	})
+}
+
+func TestSleep(t *testing.T) {
+	b := &fakeBroker{}
+	withBroker(t, b, func(t *testing.T, l *mqttLink) {
+		time.Sleep(10 * time.Second)
+		l.sleep(t.Context())
+		if got := b.entries("10s "); !slices.Equal(got, []string{"10s publish p/status offline", "10s disconnect"}) {
+			t.Fatalf("not offline when sleep returned: %q", got)
+		}
+		l.setState("p/state", "new")
+		if err := l.publishNow(t.Context(), "p/state", "newer"); !errors.Is(err, errNotConnected) {
+			t.Errorf("error %v", err)
+		}
+		time.Sleep(30 * time.Second)
+		l.forceReconnect()
+		synctest.Wait()
+		if got := b.entries(" connect"); !slices.Equal(got, []string{"0s connect", "40s connect"}) {
+			t.Errorf("connections: %q", got)
+		}
+		if got := b.entries("40s "); len(got) != 5 || !strings.HasSuffix(got[len(got)-2], "p/state newer") || !strings.HasSuffix(got[len(got)-1], "online") {
+			t.Errorf("after the resume: %q", got)
+		}
+	})
+}
+
+// Without a limit, a missed resume would leave the machine offline for good.
+func TestSleepWithoutResume(t *testing.T) {
+	b := &fakeBroker{}
+	withBroker(t, b, func(t *testing.T, l *mqttLink) {
+		time.Sleep(10 * time.Second)
+		l.sleep(t.Context())
+		time.Sleep(30 * time.Second)
+		l.sleep(t.Context()) // starts the wait again
+		time.Sleep(sleepLimit + time.Second)
+		want := []string{"0s publish p/status online", "10s publish p/status offline", "1m40s publish p/status online"}
+		if got := b.entries("publish p/status"); !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+}
+
+func TestSleepWhileConnecting(t *testing.T) {
+	b := &fakeBroker{ackDelay: time.Second}
+	withBroker(t, b, func(t *testing.T, l *mqttLink) {
+		// The status "online" has been sent, but not acknowledged.
+		time.Sleep(2500 * time.Millisecond)
+		l.sleep(t.Context())
+		time.Sleep(30 * time.Second)
+		if got := b.entries("publish p/status"); len(got) != 2 || !strings.HasSuffix(got[1], "offline") {
+			t.Errorf("log: %q", b.entries(""))
+		}
+	})
+}
+
+func TestSleepDuringBackoff(t *testing.T) {
+	b := &fakeBroker{}
+	withBroker(t, b, func(t *testing.T, l *mqttLink) {
+		synctest.Wait()
+		var dials atomic.Int32
+		l.open = func(context.Context) (net.Conn, error) { dials.Add(1); return nil, errors.New("no network") }
+		l.forceReconnect()
+		time.Sleep(time.Minute)
+		start, before := time.Now(), dials.Load()
+		l.sleep(t.Context())
+		if d := time.Since(start); d != 0 {
+			t.Errorf("sleep took %v", d)
+		}
+		time.Sleep(sleepLimit - time.Second)
+		if n := dials.Load() - before; n != 0 {
+			t.Errorf("%d attempts to connect during the sleep", n)
+		}
+	})
+}
+
+func TestUnresponsiveBrokerDoesNotHoldUpSleep(t *testing.T) {
+	b := &fakeBroker{}
+	withBroker(t, b, func(t *testing.T, l *mqttLink) {
+		time.Sleep(10 * time.Second)
+		b.set(func() { b.withholdAck = true })
+		start := time.Now()
+		l.sleep(t.Context())
+		if d := time.Since(start); d > reportTimeout {
+			t.Errorf("sleep took %v", d)
+		}
+	})
+}
+
+func TestOldReconnectRequestDoesNotEndSleep(t *testing.T) {
+	l := newMQTTLink(mustConfig(t), nil, nil, nil)
+	l.forceReconnect()
+	if err := l.acceptSleep(nil); !errors.Is(err, errSleeping) || len(l.reconnect) != 0 {
+		t.Errorf("error %v, %d requests left", err, len(l.reconnect))
+	}
+}
+
+func TestStuckLinkDoesNotHoldUpSleep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		newMQTTLink(mustConfig(t), nil, nil, nil).sleep(t.Context()) // nothing runs the link
+		if d := time.Since(start); d != reportTimeout {
+			t.Errorf("sleep took %v", d)
 		}
 	})
 }

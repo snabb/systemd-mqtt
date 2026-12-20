@@ -327,7 +327,7 @@ func (s *services) inhibit(what, _, _, mode string) (dbus.UnixFD, *dbus.Error) {
 	s.inhibitDelay = 0
 	s.mu.Unlock()
 	time.Sleep(delay)
-	if what != "shutdown" || mode != "delay" {
+	if what != "shutdown:sleep" || mode != "delay" {
 		return 0, dbus.MakeFailedError(errors.New("unexpected inhibitor"))
 	}
 	r, w, err := os.Pipe()
@@ -749,7 +749,7 @@ func TestIntegrationForgedSignals(t *testing.T) {
 			body          []any
 		}{
 			{logindPath, logindManager, "PrepareForShutdown", []any{true}},
-			{logindPath, logindManager, "PrepareForSleep", []any{false}},
+			{logindPath, logindManager, "PrepareForSleep", []any{true}},
 			{unitPath("a.service"), propertiesInterface, "PropertiesChanged", []any{systemdUnit,
 				map[string]dbus.Variant{"ActiveState": dbus.MakeVariant("failed")}, []string{}}},
 		} {
@@ -802,6 +802,38 @@ func TestIntegrationHomeAssistantRestart(t *testing.T) {
 	}
 }
 
+func TestIntegrationSleep(t *testing.T) {
+	t.Parallel()
+	b, o, s, p := setUp(t)
+	eventually(t, 5*time.Second, "lock", func() bool { return s.lockCount() == 1 })
+	mark := o.mark()
+	s.emit(logindPath, logindManager+".PrepareForSleep", true)
+	o.next(mark, "p/status", "offline", time.Second)
+	if !s.released(0, time.Second) {
+		t.Fatal("the lock was not released")
+	}
+	mark = o.mark()
+	time.Sleep(3 * time.Second)
+	if n := o.mark(); n != mark {
+		t.Errorf("%d messages during the sleep", n-mark)
+	}
+	s.emit(logindPath, logindManager+".PrepareForSleep", false)
+	o.next(mark, "p/status", "online", 3*time.Second)
+	eventually(t, 2*time.Second, "new lock", func() bool { return s.lockCount() == 2 })
+	if s.released(1, time.Second) {
+		t.Error("the new lock is not held")
+	}
+
+	b.docker("pause")
+	defer b.docker("unpause")
+	s.emit(logindPath, logindManager+".PrepareForSleep", true)
+	if !s.released(1, reportTimeout+500*time.Millisecond) {
+		t.Error("an unresponsive broker held up the sleep")
+	}
+	p.running()
+}
+
+// The resume is also noticed if the start of the sleep was missed.
 func TestIntegrationResume(t *testing.T) {
 	t.Parallel()
 	_, o, s, _ := setUp(t)

@@ -11,7 +11,8 @@ at once instead of after 4 seconds. The code is independent of that project.
 
 - A poweroff, reboot or suspend command overrides programs that block shutdown or sleep. If
   logind refuses, or does not answer a poweroff or reboot, systemd is asked directly.
-- The daemon reconnects to the broker by itself, and at once after a resume.
+- The daemon reconnects to the broker by itself. It reports the machine as offline before any
+  suspend, also one that it did not start, and as online again after the resume.
 - One static binary without dependencies, for `linux/amd64` and `linux/arm64`.
 
 It has to run as root, because only root may override other programs and ask systemd for a
@@ -119,7 +120,7 @@ All topics start with the topic prefix.
 
 | Topic | Direction | Payload |
 |---|---|---|
-| `status` | out, retained | `online` or `offline` |
+| `status` | out, retained | `online`, or `offline` when stopped, suspended or disconnected |
 | `preparing-for-shutdown` | out | `true` or `false` |
 | `unit/system/<unit>/active-state` | out | for example `active` or `failed` |
 | `poweroff`, `reboot`, `suspend`, `lock-all-sessions` | in | ignored |

@@ -56,8 +56,10 @@ type power struct {
 	delay time.Duration
 	// report publishes the shutdown state and returns within a few seconds.
 	report func(ctx context.Context, preparing bool)
-	// resumed is called after a suspend that logind does not know about.
-	resumed func()
+	// sleeping and resumed are called before and after a suspend that logind does
+	// not know about. sleeping returns within a few seconds.
+	sleeping func(ctx context.Context)
+	resumed  func()
 
 	mu      sync.Mutex
 	pending map[string]string // action by kind
@@ -169,13 +171,14 @@ func (p *power) suspend(ctx context.Context) {
 	if sleptSince(start) {
 		return
 	}
+	p.sleeping(ctx)
+	defer p.resumed()
 	if err := p.manager.StartTarget(ctx, "suspend.target"); err != nil {
 		slog.Error("systemd did not suspend", "error", err)
 		return
 	}
 	if waitForResume(ctx) {
 		slog.Info("resumed from sleep")
-		p.resumed()
 	}
 }
 

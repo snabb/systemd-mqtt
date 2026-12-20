@@ -72,7 +72,8 @@ func run(cfg *config) error {
 				link.setState(cfg.preparingTopic(), "false")
 			}
 		},
-		resumed: func() { link.forceReconnect() },
+		sleeping: func(ctx context.Context) { link.sleep(ctx) },
+		resumed:  func() { link.forceReconnect() },
 	}
 	// Unit commands run one after another, so that "stop" and "start" keep
 	// their order.

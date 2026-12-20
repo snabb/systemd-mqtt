@@ -44,11 +44,16 @@ const (
 	subscribeRetryDelay = time.Minute
 
 	watchdogInterval = 15 * time.Second
+
+	// How long to stay offline for a sleep without seeing a resume. Timers stand
+	// still while the machine sleeps.
+	sleepLimit = time.Minute
 )
 
 var (
 	errNotConnected = errors.New("not connected to the broker")
 	errForced       = errors.New("reconnect requested")
+	errSleeping     = errors.New("the machine is going to sleep")
 	errTimeout      = errors.New("no answer from the broker in time")
 )
 
@@ -82,6 +87,10 @@ type mqttLink struct {
 	haOnline  chan struct{}
 	reconnect chan struct{}
 	requests  chan publishRequest
+
+	// A sleep request is a channel that gets closed once the link is offline.
+	sleeps  chan chan struct{}
+	offline chan struct{} // the accepted request; only for the goroutine in run
 }
 
 func newMQTTLink(cfg *config, dispatch func(command), alive func(), resolveMDNS func(context.Context, string) (string, error)) *mqttLink {
@@ -97,6 +106,7 @@ func newMQTTLink(cfg *config, dispatch func(command), alive func(), resolveMDNS 
 		haOnline:    make(chan struct{}, 1),
 		reconnect:   make(chan struct{}, 1),
 		requests:    make(chan publishRequest),
+		sleeps:      make(chan chan struct{}),
 	}
 	l.open = l.dial
 	return l
@@ -159,6 +169,48 @@ func (l *mqttLink) publishNow(ctx context.Context, topic, payload string) (err e
 // forceReconnect drops the connection, or cuts a wait for the next attempt short.
 func (l *mqttLink) forceReconnect() { notify(l.reconnect) }
 
+// sleep reports the machine as offline and keeps the link down until
+// forceReconnect. It returns once that is done, after reportTimeout at the latest.
+func (l *mqttLink) sleep(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	offline := make(chan struct{})
+	select {
+	case l.sleeps <- offline:
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-offline:
+	case <-ctx.Done():
+	}
+}
+
+func (l *mqttLink) acceptSleep(offline chan struct{}) error {
+	// A reconnect requested before the sleep must not end it.
+	select {
+	case <-l.reconnect:
+	default:
+	}
+	l.offline = offline
+	return errSleeping
+}
+
+// stayOffline completes an accepted sleep request and waits for the resume.
+func (l *mqttLink) stayOffline(ctx context.Context, watchdog <-chan time.Time) {
+	for {
+		slog.Info("offline while the machine sleeps")
+		close(l.offline)
+		switch err := l.wait(ctx, watchdog, nil, nil, sleepLimit); {
+		case errors.Is(err, errSleeping):
+			continue
+		case errors.Is(err, errTimeout):
+			slog.Warn("the machine did not sleep or its resume was missed, reconnecting")
+		}
+		return
+	}
+}
+
 func (l *mqttLink) run(ctx context.Context) {
 	watchdog := time.NewTicker(watchdogInterval)
 	defer watchdog.Stop()
@@ -175,6 +227,11 @@ func (l *mqttLink) run(ctx context.Context) {
 			attempt = 0
 			continue
 		}
+		if errors.Is(err, errSleeping) {
+			l.stayOffline(ctx, watchdog.C)
+			attempt = 0
+			continue
+		}
 		if online > backoffReset {
 			attempt = 0
 		}
@@ -187,7 +244,11 @@ func (l *mqttLink) run(ctx context.Context) {
 		slog.Log(ctx, level, "no connection to the broker", "broker", l.cfg.address(),
 			"error", err, "retry_in", delay.Round(time.Millisecond))
 
-		if errors.Is(l.wait(ctx, watchdog.C, nil, nil, delay), errForced) {
+		switch err := l.wait(ctx, watchdog.C, nil, nil, delay); {
+		case errors.Is(err, errForced):
+			attempt = 0
+		case errors.Is(err, errSleeping):
+			l.stayOffline(ctx, watchdog.C)
 			attempt = 0
 		}
 	}
@@ -204,7 +265,7 @@ func backoff(attempt int) time.Duration {
 }
 
 // wait blocks until done is closed (nil result), the timeout passes, ctx ends,
-// the connection is lost or a reconnect is forced. It keeps the watchdog alive
+// the connection is lost, or a reconnect or a sleep is requested. It keeps the watchdog alive
 // and refuses publish requests, so it is for phases in which the link is not
 // online.
 func (l *mqttLink) wait(ctx context.Context, watchdog <-chan time.Time, lost <-chan error, done <-chan struct{}, timeout time.Duration) error {
@@ -222,6 +283,8 @@ func (l *mqttLink) wait(ctx context.Context, watchdog <-chan time.Time, lost <-c
 			return err
 		case <-l.reconnect:
 			return errForced
+		case offline := <-l.sleeps:
+			return l.acceptSleep(offline)
 		case <-watchdog:
 			l.alive()
 		case req := <-l.requests:
@@ -370,7 +433,7 @@ func (l *mqttLink) session(ctx context.Context, watchdog <-chan time.Time) (onli
 	c.connected = c.client.Connect()
 	defer c.abort()
 	defer func() {
-		if ctx.Err() != nil && c.client.IsConnectionOpen() {
+		if (ctx.Err() != nil || errors.Is(err, errSleeping)) && c.client.IsConnectionOpen() {
 			l.goodbye(c)
 		}
 	}()
@@ -480,6 +543,8 @@ func (l *mqttLink) session(ctx context.Context, watchdog <-chan time.Time) (onli
 			return time.Since(since), err
 		case <-l.reconnect:
 			return time.Since(since), errForced
+		case offline := <-l.sleeps:
+			return time.Since(since), l.acceptSleep(offline)
 		case <-watchdog:
 			l.alive()
 		case <-l.changed:

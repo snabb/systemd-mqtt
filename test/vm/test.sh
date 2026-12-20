@@ -103,13 +103,18 @@ for state in running masked; do
 	: >"$tmp/mqtt"
 	publish suspend
 	until_ok 45 "suspend with polkit $state" state_is suspended
+	# The broker would need 45 s to notice the lost connection by itself.
+	until_ok 4 'offline status' heard 'status offline'
 	sleep 4
+	heard 'status online' && fail 'online again before the resume'
 	: >"$tmp/mqtt"
 	vm wake
 	until_ok 20 'resume' heard 'status online'
 	sleep 1
 	save_log 0
 	check_path $state
+	# The lock is taken again after a resume.
+	until_ok 5 'delay lock' vm ssh 'systemd-inhibit --list --no-pager | grep -q "^systemd-mqtt .*shutdown:sleep"'
 	say "PASS: suspend with polkit $state, through $path"
 done
 
