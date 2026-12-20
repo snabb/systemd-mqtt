@@ -46,7 +46,7 @@ func TestTopics(t *testing.T) {
 		}
 	}
 	commands := c.commandTopics()
-	if len(commands) != 7 || commands["p/poweroff"] != (command{action: "poweroff"}) ||
+	if len(commands) != 8 || commands["p/poweroff"] != (command{action: "poweroff"}) ||
 		commands["p/unit/system/a.service/isolate"] != (command{unit: "a.service", action: "isolate"}) {
 		t.Errorf("commands: %v", commands)
 	}

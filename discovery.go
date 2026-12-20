@@ -38,6 +38,7 @@ type discoveryComponent struct {
 	UniqueID        string `json:"unique_id"`
 	DefaultEntityID string `json:"default_entity_id"`
 	Name            string `json:"name"`
+	DeviceClass     string `json:"device_class,omitempty"`
 	StateTopic      string `json:"state_topic,omitempty"`
 	CommandTopic    string `json:"command_topic,omitempty"`
 	PayloadOn       string `json:"payload_on,omitempty"`
@@ -60,13 +61,17 @@ func (c *config) discoveryPayload(isolatable map[string]bool) string {
 		},
 	}
 	for _, action := range powerActions {
-		components["logind/"+action] = discoveryComponent{
+		component := discoveryComponent{
 			Platform:        "button",
 			UniqueID:        uniqueID + "-logind-" + action,
 			DefaultEntityID: "button." + c.hostname + "_logind_" + strings.ReplaceAll(action, "-", "_"),
 			Name:            strings.ReplaceAll(action, "-", " "),
 			CommandTopic:    c.topicPrefix + "/" + action,
 		}
+		if action == actionReboot {
+			component.DeviceClass = "restart"
+		}
+		components["logind/"+action] = component
 	}
 	for _, unit := range c.monitorUnits {
 		components["unit/system/"+unit+"/active-state"] = discoveryComponent{

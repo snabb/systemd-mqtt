@@ -42,6 +42,11 @@ func (f *fakePower) PowerOff(_ context.Context, flags uint64) error {
 	return f.logind(flags)
 }
 
+func (f *fakePower) Reboot(_ context.Context, flags uint64) error {
+	f.add("reboot %#x", flags)
+	return f.logind(flags)
+}
+
 func (f *fakePower) Suspend(_ context.Context, flags uint64) error {
 	f.add("suspend %#x", flags)
 	return f.logind(flags)
@@ -166,6 +171,41 @@ func TestPoweroffGivesUpAndCanBeRepeated(t *testing.T) {
 		f.log = nil
 		runPower(t, f, 5*time.Second, actionPoweroff)
 		f.expect("4s poweroff 0x10", "4s report true", "4s start poweroff.target")
+	})
+}
+
+func TestReboot(t *testing.T) {
+	for name, test := range map[string]struct {
+		logind func(uint64) error
+		want   []string
+	}{
+		"accepted": {always(nil), []string{"0s reboot 0x10"}},
+		"denied":   {always(errDenied), []string{"0s reboot 0x10", "0s report true", "0s start reboot.target"}},
+		"old logind": {func(flags uint64) error {
+			if flags != 0 {
+				return errInvalidArgs
+			}
+			return nil
+		}, []string{"0s reboot 0x10", "0s reboot 0x0"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := &fakePower{logind: test.logind}
+				runPower(t, f, 5*time.Second, actionReboot)
+				f.expect(test.want...)
+			})
+		})
+	}
+}
+
+func TestPoweroffAndRebootExcludeEachOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakePower{logind: always(nil)}
+		runPower(t, f, 10*time.Second, actionPoweroff, actionReboot)
+		f.expect("4s poweroff 0x10")
+		f.log = nil
+		runPower(t, f, 10*time.Second, actionReboot, actionPoweroff)
+		f.expect("0s reboot 0x10")
 	})
 }
 

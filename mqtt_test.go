@@ -159,7 +159,7 @@ func TestRefusedSubscriptionIsRetried(t *testing.T) {
 	withBroker(t, b, func(t *testing.T, _ *mqttLink) {
 		time.Sleep(10 * time.Minute)
 		want := []string{
-			"0s subscribe homeassistant/status p/lock-all-sessions p/poweroff p/suspend",
+			"0s subscribe homeassistant/status p/lock-all-sessions p/poweroff p/reboot p/suspend",
 			"1m0s subscribe p/poweroff",
 			"2m0s subscribe p/poweroff",
 		}

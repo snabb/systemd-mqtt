@@ -263,6 +263,7 @@ func newServices(t *testing.T) *services {
 			}
 			return nil
 		},
+		"RebootWithFlags":  func(flags uint64) *dbus.Error { s.record("Reboot %#x", flags); return nil },
 		"SuspendWithFlags": func(flags uint64) *dbus.Error { s.record("Suspend %#x", flags); return nil },
 		"LockSessions":     func() *dbus.Error { s.record("Lock"); return nil },
 		"Inhibit":          s.inhibit,
@@ -599,6 +600,17 @@ func TestIntegrationRejectedLogin(t *testing.T) {
 	if strings.Contains(p.log.String(), "hunter2") {
 		t.Error("the password was logged")
 	}
+}
+
+func TestIntegrationReboot(t *testing.T) {
+	t.Parallel()
+	_, o, s, p := setUp(t)
+	o.publish("p/reboot", "", false)
+	s.expectCall("Reboot 0x10", 5*time.Second)
+	o.publish("p/poweroff", "", false)
+	eventually(t, 5*time.Second, "refusal", func() bool {
+		return strings.Contains(p.log.String(), "action=poweroff pending=reboot")
+	})
 }
 
 func TestIntegrationHungPoweroff(t *testing.T) {

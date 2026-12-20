@@ -1,16 +1,16 @@
 # systemd-mqtt
 
 A small Linux daemon that lets MQTT clients, typically Home Assistant, power off,
-suspend and lock a machine that runs systemd. It also reports shutdowns and the state
-of systemd units, and can start, stop, restart and isolate units.
+reboot, suspend and lock a machine that runs systemd. It also reports shutdowns and the
+state of systemd units, and can start, stop, restart and isolate units.
 
 It is a drop-in replacement for
-[systemctl-mqtt](https://github.com/fphammerle/systemctl-mqtt) 3.0.0: options, topics and
-Home Assistant entities are the same, except that a poweroff starts at once by default
-instead of after 4 seconds. The code is independent of that project.
+[systemctl-mqtt](https://github.com/fphammerle/systemctl-mqtt) 3.0.0, with the same options,
+topics and Home Assistant entities plus some more. One default differs: a poweroff starts
+at once instead of after 4 seconds. The code is independent of that project.
 
-- A poweroff or suspend command overrides programs that block shutdown or sleep. If
-  logind refuses, or does not answer a poweroff, systemd is asked directly.
+- A poweroff, reboot or suspend command overrides programs that block shutdown or sleep. If
+  logind refuses, or does not answer a poweroff or reboot, systemd is asked directly.
 - The daemon reconnects to the broker by itself, and at once after a resume.
 - One static binary without dependencies, for `linux/amd64` and `linux/arm64`.
 
@@ -121,7 +121,7 @@ All topics start with the topic prefix.
 | `status` | out, retained | `online` or `offline` |
 | `preparing-for-shutdown` | out | `true` or `false` |
 | `unit/system/<unit>/active-state` | out | for example `active` or `failed` |
-| `poweroff`, `suspend`, `lock-all-sessions` | in | ignored |
+| `poweroff`, `reboot`, `suspend`, `lock-all-sessions` | in | ignored |
 | `unit/system/<unit>/start`, `stop`, `restart`, `isolate` | in | ignored |
 
 Commands that the broker has stored (retained) are ignored. For example, with the default
@@ -141,9 +141,9 @@ mosquitto_sub -h broker.example.com -t 'systemctl/myhost/#' -v
 - Unit names need their suffix, as in `backup.service`.
 - mDNS broker names such as `homeassistant.local` need a running Avahi daemon. Other names are
   looked up in DNS and `/etc/hosts`.
-- The log names the programs that a poweroff or suspend overrides.
+- The log names the programs that a poweroff, reboot or suspend overrides.
 - Since systemd 257, overriding a blocking program through logind needs polkit. Without it
-  the machine still powers off, but programs that hold a delay lock get no extra time.
+  the machine still powers off or reboots, but programs that hold a delay lock get no extra time.
 
 ## Tests
 
@@ -154,7 +154,7 @@ test/vm/vm.sh fetch 26.04                   # needs QEMU with KVM, xorriso,
 test/vm/test.sh 26.04                       # Docker and mosquitto-clients
 ```
 
-Only the VM test suspends and powers off a machine, and only its own VM.
+Only the VM test suspends, reboots and powers off a machine, and only its own VM.
 
 ## Licence
 

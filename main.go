@@ -1,5 +1,5 @@
-// Systemd-mqtt lets MQTT clients such as Home Assistant power off, suspend and
-// lock a machine that runs systemd, and reports shutdown and unit states.
+// Systemd-mqtt lets MQTT clients such as Home Assistant power off, reboot,
+// suspend and lock a machine that runs systemd, and reports shutdown and unit states.
 package main
 
 import (

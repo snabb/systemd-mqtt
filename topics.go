@@ -7,12 +7,13 @@ import (
 
 const (
 	actionPoweroff = "poweroff"
+	actionReboot   = "reboot"
 	actionSuspend  = "suspend"
 	actionLock     = "lock-all-sessions"
 )
 
 var (
-	powerActions = []string{actionPoweroff, actionSuspend, actionLock}
+	powerActions = []string{actionPoweroff, actionReboot, actionSuspend, actionLock}
 	unitVerbs    = []string{"start", "stop", "restart", "isolate"}
 )
 

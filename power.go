@@ -32,6 +32,7 @@ const (
 // powerManager is the part of logind and systemd that power actions need.
 type powerManager interface {
 	PowerOff(ctx context.Context, flags uint64) error
+	Reboot(ctx context.Context, flags uint64) error
 	Suspend(ctx context.Context, flags uint64) error
 	LockSessions(ctx context.Context) error
 	PreparingForSleep(ctx context.Context) (bool, error)
@@ -48,41 +49,52 @@ type inhibitor struct {
 }
 
 // power runs power actions. Each action runs at most once at a time, and none
-// of them waits for another.
+// of them waits for another. Poweroff and reboot exclude each other.
 type power struct {
 	manager powerManager
-	delay   time.Duration
+	// delay applies to poweroff only.
+	delay time.Duration
 	// report publishes the shutdown state and returns within a few seconds.
 	report func(ctx context.Context, preparing bool)
 	// resumed is called after a suspend that logind does not know about.
 	resumed func()
 
 	mu      sync.Mutex
-	pending map[string]bool
+	pending map[string]string // action by kind
 }
 
 // start begins an action in the background. It ends early if ctx does, which
 // is how this process learns that the machine is in fact going down.
 func (p *power) start(ctx context.Context, action string) {
+	kind := action
+	if action == actionReboot {
+		kind = actionPoweroff
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.pending[action] {
-		slog.Info("ignoring command, the same action is already pending", "action", action)
+	if pending, ok := p.pending[kind]; ok {
+		slog.Info("ignoring command, an action is already pending", "action", action, "pending", pending)
 		return
 	}
 	if p.pending == nil {
-		p.pending = map[string]bool{}
+		p.pending = map[string]string{}
 	}
-	p.pending[action] = true
+	p.pending[kind] = action
 	go func() {
 		defer func() {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			delete(p.pending, action)
+			delete(p.pending, kind)
 		}()
 		switch action {
 		case actionPoweroff:
-			p.poweroff(ctx)
+			slog.Info("powering off", "delay", p.delay)
+			if sleep(ctx, p.delay) {
+				p.shutdown(ctx, action, p.manager.PowerOff)
+			}
+		case actionReboot:
+			slog.Info("rebooting")
+			p.shutdown(ctx, action, p.manager.Reboot)
 		case actionSuspend:
 			p.suspend(ctx)
 		case actionLock:
@@ -91,14 +103,10 @@ func (p *power) start(ctx context.Context, action string) {
 	}()
 }
 
-func (p *power) poweroff(ctx context.Context) {
-	slog.Info("powering off", "delay", p.delay)
-	if !sleep(ctx, p.delay) {
-		return
-	}
-
+// shutdown powers off or reboots. The target is named after the action.
+func (p *power) shutdown(ctx context.Context, action string, request func(context.Context, uint64) error) {
 	p.logBlockers(ctx, "shutdown")
-	err := p.askLogind(ctx, p.manager.PowerOff, nil)
+	err := p.askLogind(ctx, request, nil)
 	if ctx.Err() != nil {
 		return
 	}
@@ -108,22 +116,22 @@ func (p *power) poweroff(ctx context.Context) {
 			slog.Warn("cannot read logind's InhibitDelayMaxUSec", "error", err)
 			limit = defaultInhibitDelay
 		}
-		slog.Info("logind accepted the poweroff")
+		slog.Info("logind accepted the " + action)
 		if !sleep(ctx, limit+stopGrace) {
 			return
 		}
-		slog.Error("still running although logind accepted the poweroff, asking systemd directly")
+		slog.Error("still running although logind accepted the " + action + ", asking systemd directly")
 	} else {
-		slog.Warn("logind did not power off, asking systemd directly", "error", err)
+		slog.Warn("logind did not accept the "+action+", asking systemd directly", "error", err)
 	}
 
 	p.report(ctx, true)
 	for deadline := time.Now().Add(directRetryLimit); ; {
-		err := p.manager.StartTarget(ctx, "poweroff.target")
+		err := p.manager.StartTarget(ctx, action+".target")
 		if err == nil {
-			slog.Info("systemd accepted the poweroff")
+			slog.Info("systemd accepted the " + action)
 		} else if ctx.Err() == nil {
-			slog.Error("systemd did not power off", "error", err)
+			slog.Error("systemd did not accept the "+action, "error", err)
 		}
 		// systemd stops this process if the shutdown really proceeds, so keep
 		// trying even after it has accepted.
@@ -134,7 +142,7 @@ func (p *power) poweroff(ctx context.Context) {
 			break
 		}
 	}
-	slog.Log(ctx, levelCritical, "giving up, the machine could not be powered off")
+	slog.Log(ctx, levelCritical, "giving up, the machine is still running", "action", action)
 	p.report(ctx, false)
 }
 
@@ -265,6 +273,10 @@ type busPowerManager struct {
 
 func (m busPowerManager) PowerOff(ctx context.Context, flags uint64) error {
 	return m.bus.logind(ctx, "PowerOffWithFlags", flags)
+}
+
+func (m busPowerManager) Reboot(ctx context.Context, flags uint64) error {
+	return m.bus.logind(ctx, "RebootWithFlags", flags)
 }
 
 func (m busPowerManager) Suspend(ctx context.Context, flags uint64) error {

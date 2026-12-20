@@ -1,5 +1,5 @@
 #!/bin/bash
-# Suspends and powers off a VM over MQTT while a "block" inhibitor is held,
+# Suspends, reboots and powers off a VM over MQTT while a "block" inhibitor is held,
 # with polkit running and masked.
 #
 #   test.sh RELEASE   (after "vm.sh fetch RELEASE"; needs Docker)
@@ -41,12 +41,17 @@ until_ok() {
 publish() { mosquitto_pub -h 127.0.0.1 -p "$port" -q 1 -t "$prefix/$1" -m x; }
 state_is() { [[ $(vm state 2>/dev/null) == "$1" ]]; }
 heard() { grep -qx "$prefix/$1" "$tmp/mqtt"; }
+boot_id() { vm ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
+rebooted() {
+	local id
+	id=$(boot_id) && [[ -n $id && $id != "$1" ]]
+}
 logged() { grep -q "$1" "$tmp/journal"; }
-# save_log BOOT, where -1 is the one before the last poweroff
+# save_log BOOT, where -1 is the one before the last poweroff or reboot
 save_log() {
 	# Keeps only what follows the start of the last action.
 	vm ssh journalctl -b "$1" -o cat --no-pager -u systemd-mqtt |
-		awk '/msg=(suspending|"powering off)/ { log_ = "" } { log_ = log_ $0 "\n" } END { printf "%s", log_ }' >"$tmp/journal"
+		awk '/msg=(suspending|rebooting|"powering off)/ { log_ = "" } { log_ = log_ $0 "\n" } END { printf "%s", log_ }' >"$tmp/journal"
 }
 block() {
 	vm ssh 'systemctl stop blocker 2>/dev/null; systemd-run -q --unit=blocker --collect \
@@ -109,6 +114,22 @@ for state in running masked; do
 done
 
 [[ $(vm ssh systemctl show -P NRestarts systemd-mqtt) == 0 ]] || fail 'the daemon was restarted'
+
+for state in running masked; do
+	polkit $state
+	block
+	old=$(boot_id)
+	: >"$tmp/mqtt"
+	publish reboot
+	until_ok 120 "reboot with polkit $state" rebooted "$old"
+	heard 'preparing-for-shutdown true' || fail 'shutdown was not reported'
+	heard 'status offline' || fail 'no offline status'
+	save_log -1
+	logged rebooting || fail 'no log of the reboot'
+	check_path $state
+	until_ok 60 'online after the reboot' heard 'status online'
+	say "PASS: reboot with polkit $state, through $path"
+done
 
 for state in running masked; do
 	polkit $state

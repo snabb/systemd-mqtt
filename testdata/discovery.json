@@ -37,6 +37,14 @@
       "payload_on": "true",
       "payload_off": "false"
     },
+    "logind/reboot": {
+      "platform": "button",
+      "unique_id": "systemctl-mqtt-host.example-logind-reboot",
+      "default_entity_id": "button.host.example_logind_reboot",
+      "name": "reboot",
+      "device_class": "restart",
+      "command_topic": "systemctl/host.example/reboot"
+    },
     "logind/suspend": {
       "platform": "button",
       "unique_id": "systemctl-mqtt-host.example-logind-suspend",
