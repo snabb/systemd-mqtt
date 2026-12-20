@@ -28,6 +28,7 @@ type fakePower struct {
 	logind   func(flags uint64) error
 	target   error
 	sleeping bool
+	goodbye  func() // runs while the link goes offline
 	power    *power // kept between runs
 }
 
@@ -85,7 +86,12 @@ func runPower(t *testing.T, f *fakePower, limit time.Duration, actions ...string
 	f.t, f.start = t, time.Now()
 	if f.power == nil {
 		f.power = &power{manager: f, delay: 4 * time.Second, report: func(_ context.Context, preparing bool) { f.add("report %v", preparing) },
-			sleeping: func(context.Context) { f.add("sleeping") }, resumed: func() { f.add("resumed") }}
+			sleeping: func(context.Context) {
+				f.add("sleeping")
+				if f.goodbye != nil {
+					f.goodbye()
+				}
+			}, resumed: func() { f.add("resumed") }}
 	}
 	for _, action := range actions {
 		f.power.start(ctx, action)
@@ -234,6 +240,21 @@ func TestSuspendDenied(t *testing.T) {
 		f.log, f.target = nil, errDenied
 		runPower(t, f, time.Hour, actionSuspend)
 		f.expect("0s suspend 0x10", "0s lock", "0s sleeping", "0s start suspend.target", "0s resumed")
+	})
+}
+
+// The machine must not go to sleep again right after that sleep, nor be reported
+// as online before it.
+func TestAnotherSleepBeginsBeforeFallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakePower{logind: always(errDenied)}
+		f.goodbye = func() {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.sleeping = true
+		}
+		runPower(t, f, time.Hour, actionSuspend)
+		f.expect("0s suspend 0x10", "0s lock", "0s sleeping")
 	})
 }
 

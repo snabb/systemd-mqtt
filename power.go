@@ -154,10 +154,11 @@ func (p *power) suspend(ctx context.Context) {
 	p.logBlockers(ctx, "sleep")
 	// Repeating a request that has had its effect, or still will, would suspend
 	// the machine again after the resume.
-	err := p.askLogind(ctx, p.manager.Suspend, func() bool {
+	preparing := func() bool {
 		sleeping, err := p.manager.PreparingForSleep(ctx)
-		return err == nil && sleeping || sleptSince(start)
-	})
+		return err == nil && sleeping
+	}
+	err := p.askLogind(ctx, p.manager.Suspend, func() bool { return preparing() || sleptSince(start) })
 	if err == nil || ctx.Err() != nil || sleptSince(start) {
 		return
 	}
@@ -168,11 +169,16 @@ func (p *power) suspend(ctx context.Context) {
 	slog.Warn("logind did not suspend, asking systemd directly", "error", err)
 	// This path skips PrepareForSleep, which desktops use to lock the screen.
 	p.lock(ctx)
+	p.sleeping(ctx)
+	// Another sleep may have begun meanwhile. If it is still under way, logind
+	// will announce the resume.
+	if preparing() {
+		return
+	}
+	defer p.resumed()
 	if sleptSince(start) {
 		return
 	}
-	p.sleeping(ctx)
-	defer p.resumed()
 	if err := p.manager.StartTarget(ctx, "suspend.target"); err != nil {
 		slog.Error("systemd did not suspend", "error", err)
 		return

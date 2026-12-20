@@ -67,6 +67,8 @@ func (r *shutdownReporter) run(ctx context.Context) {
 					// turn off the network, so this has to be quick.
 					r.link.sleep(ctx)
 					r.release()
+					// In case the resume is missed.
+					retry.Reset(sleepLimit)
 					continue
 				}
 				slog.Info("resumed from sleep")

@@ -833,6 +833,20 @@ func TestIntegrationSleep(t *testing.T) {
 	p.running()
 }
 
+func TestIntegrationMissedResume(t *testing.T) {
+	t.Parallel()
+	_, o, s, _ := setUp(t)
+	eventually(t, 5*time.Second, "lock", func() bool { return s.lockCount() == 1 })
+	mark := o.mark()
+	s.emit(logindPath, logindManager+".PrepareForSleep", true)
+	o.next(mark, "p/status", "offline", time.Second)
+	o.next(mark, "p/status", "online", sleepLimit+5*time.Second)
+	eventually(t, 5*time.Second, "new lock", func() bool { return s.lockCount() == 2 })
+	if s.released(1, time.Second) {
+		t.Error("the new lock is not held")
+	}
+}
+
 // The resume is also noticed if the start of the sleep was missed.
 func TestIntegrationResume(t *testing.T) {
 	t.Parallel()

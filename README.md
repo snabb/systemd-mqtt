@@ -11,7 +11,7 @@ at once instead of after 4 seconds. The code is independent of that project.
 
 - A poweroff, reboot or suspend command overrides programs that block shutdown or sleep. If
   logind refuses, or does not answer a poweroff or reboot, systemd is asked directly.
-- The daemon reconnects to the broker by itself. It reports the machine as offline before any
+- The daemon reconnects to the broker by itself. It reports the machine as offline before a
   suspend, also one that it did not start, and as online again after the resume.
 - One static binary without dependencies, for `linux/amd64` and `linux/arm64`.
 
@@ -146,9 +146,14 @@ mosquitto_sub -h broker.example.com -t 'systemctl/myhost/#' -v
 - Unit names need their suffix, as in `backup.service`.
 - A private CA can be given with `--mqtt-ca-file`, as a PEM file such as
   `/etc/systemd-mqtt/ca.pem`. The sandboxed service cannot read files in `/home`. The broker's
-  certificate still has to match the name or address in `--mqtt-host`.
+  certificate still has to match the name or address in `--mqtt-host`. Restart the daemon after
+  changing the file.
 - mDNS broker names such as `homeassistant.local` need a running Avahi daemon. Other names are
   looked up in DNS and `/etc/hosts`.
+- If the network goes down before the daemon can report a suspend, or another program starts
+  `suspend.target` without logind, the broker reports the machine as offline after about 45
+  seconds.
+  If the daemon sees no resume within a minute of running time, it reconnects anyway.
 - The log names the programs that a poweroff, reboot or suspend overrides.
 - Since systemd 257, overriding a blocking program through logind needs polkit. Without it
   the machine still powers off or reboots, but programs that hold a delay lock get no extra time.
