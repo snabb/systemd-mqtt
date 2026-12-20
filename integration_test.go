@@ -985,14 +985,35 @@ func TestIntegrationTLS(t *testing.T) {
 		return strings.Contains(untrusted.log.String(), "certificate")
 	})
 
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, cert, 0o644); err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	ca, otherCA := filepath.Join(dir, "ca.pem"), filepath.Join(dir, "other.pem")
+	other, _ := selfSigned()
+	for path, data := range map[string][]byte{ca: cert, otherCA: other} {
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	trusted := startEnv(t, s, b.port, []string{"SSL_CERT_FILE=" + ca})
-	eventually(t, 10*time.Second, "TLS connection", func() bool {
-		return strings.Contains(trusted.log.String(), "connected to the broker")
-	})
+	system := []string{"SSL_CERT_FILE=" + ca}
+	for name, p := range map[string]*process{
+		"system's CA": startEnv(t, s, b.port, system),
+		"CA file":     start(t, s, b.port, "--mqtt-ca-file", ca),
+	} {
+		eventually(t, 10*time.Second, "TLS connection with the "+name, func() bool {
+			return strings.Contains(p.log.String(), "connected to the broker")
+		})
+	}
+	for name, p := range map[string]*process{
+		// The CA file replaces the system's CAs, which would accept the broker.
+		"other CA":   startEnv(t, s, b.port, system, "--mqtt-ca-file", otherCA),
+		"other name": start(t, s, b.port, "--mqtt-ca-file", ca, "--mqtt-host", "127.0.0.1"),
+	} {
+		eventually(t, 10*time.Second, "certificate error with the "+name, func() bool {
+			return strings.Contains(p.log.String(), "certificate")
+		})
+		if strings.Contains(p.log.String(), "connected to the broker") {
+			t.Errorf("connected with the %s", name)
+		}
+	}
 }
 
 func selfSigned() (cert, key []byte) {

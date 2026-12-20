@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,6 +36,7 @@ type config struct {
 	host        string
 	port        int
 	tls         bool
+	rootCAs     *x509.CertPool // nil for the CAs of the system
 	username    string
 	password    string
 	hasPassword bool
@@ -61,11 +63,12 @@ func parseConfig(args []string, hostname string, usage io.Writer) (*config, erro
 	fs.Usage = func() {}
 
 	var disableTLS bool
-	var passwordFile string
+	var caFile, passwordFile string
 	var delay float64
 	fs.StringVar(&c.host, "mqtt-host", "", "broker `HOST` name or address (required)")
 	fs.IntVar(&c.port, "mqtt-port", 0, "broker `PORT` (default 8883, or 1883 without TLS)")
 	fs.BoolVar(&disableTLS, "mqtt-disable-tls", false, "connect without TLS")
+	fs.StringVar(&caFile, "mqtt-ca-file", "", "trust only the CA certificates in the PEM file at `PATH`, instead of the system's")
 	fs.StringVar(&c.username, "mqtt-username", "", "login `NAME`")
 	fs.StringVar(&c.password, "mqtt-password", "", "login password `VALUE`; visible to other users, prefer a file")
 	fs.StringVar(&passwordFile, "mqtt-password-file", "", "read the login password from the file at `PATH`")
@@ -119,6 +122,8 @@ func parseConfig(args []string, hostname string, usage io.Writer) (*config, erro
 		return nil, errors.New("--mqtt-host is required")
 	case c.port < 1 || c.port > 65535:
 		return nil, errors.New("--mqtt-port must be between 1 and 65535")
+	case given["mqtt-ca-file"] && disableTLS:
+		return nil, errors.New("--mqtt-ca-file and --mqtt-disable-tls cannot be combined")
 	case given["mqtt-password"] && given["mqtt-password-file"]:
 		return nil, errors.New("--mqtt-password and --mqtt-password-file cannot be combined")
 	case c.hasPassword && c.username == "":
@@ -146,6 +151,16 @@ func parseConfig(args []string, hostname string, usage io.Writer) (*config, erro
 		}
 	}
 
+	if given["mqtt-ca-file"] {
+		data, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("--mqtt-ca-file: %w", err)
+		}
+		c.rootCAs = x509.NewCertPool()
+		if !c.rootCAs.AppendCertsFromPEM(data) {
+			return nil, fmt.Errorf("--mqtt-ca-file: no PEM certificate in %s", caFile)
+		}
+	}
 	if passwordFile != "" {
 		data, err := os.ReadFile(passwordFile)
 		if err != nil {

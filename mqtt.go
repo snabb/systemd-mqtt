@@ -405,7 +405,7 @@ func (l *mqttLink) dial(ctx context.Context) (net.Conn, error) {
 	if !l.cfg.tls {
 		return new(net.Dialer).DialContext(ctx, "tcp", address)
 	}
-	d := tls.Dialer{Config: &tls.Config{ServerName: l.cfg.host, MinVersion: tls.VersionTLS12}}
+	d := tls.Dialer{Config: &tls.Config{ServerName: l.cfg.host, RootCAs: l.cfg.rootCAs, MinVersion: tls.VersionTLS12}}
 	return d.DialContext(ctx, "tcp", address)
 }
 

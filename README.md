@@ -100,7 +100,8 @@ mosquitto_pub -h broker.example.com -t systemctl/myhost/status -r -n
 |---|---|
 | `--mqtt-host HOST` | required |
 | `--mqtt-port PORT` | 8883, or 1883 without TLS |
-| `--mqtt-disable-tls` | TLS is on and uses the system's CA certificates |
+| `--mqtt-disable-tls` | TLS is on |
+| `--mqtt-ca-file PATH` | the system's CA certificates; with a file, only those in it are trusted |
 | `--mqtt-username NAME` | none |
 | `--mqtt-password VALUE` | none; visible to other users, prefer a file |
 | `--mqtt-password-file PATH` | none |
@@ -143,6 +144,9 @@ mosquitto_sub -h broker.example.com -t 'systemctl/myhost/#' -v
 - To refuse a command and remove its Home Assistant button, use `--disable-action`. For
   example, `--disable-action suspend` suits a server that nobody can wake up remotely.
 - Unit names need their suffix, as in `backup.service`.
+- A private CA can be given with `--mqtt-ca-file`, as a PEM file such as
+  `/etc/systemd-mqtt/ca.pem`. The sandboxed service cannot read files in `/home`. The broker's
+  certificate still has to match the name or address in `--mqtt-host`.
 - mDNS broker names such as `homeassistant.local` need a running Avahi daemon. Other names are
   looked up in DNS and `/etc/hosts`.
 - The log names the programs that a poweroff, reboot or suspend overrides.
